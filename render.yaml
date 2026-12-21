@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: ndr-rescue
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: BASE_URL
+        sync: false
+      - key: TMS_BASE_URL
+        sync: false
+      - key: TMS_API_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: gemini-2.5-flash
+      - key: EVAL_MODE
+        value: "true"
+      - key: EVAL_ADMIN_TOKEN
+        sync: false
+      - key: CONSOLE_USER
+        value: ops
+      - key: CONSOLE_PASSWORD
+        value: changeme-ops-2026
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: REMINDER_AFTER_HOURS
+        value: "6"
+      - key: DELIVERY_WINDOWS
+        value: 10:00-13:00,13:00-18:00,18:00-21:00
+      - key: DEFAULT_LANGUAGE
+        value: hi-Latn
+      - key: LOG_LEVEL
+        value: INFO
