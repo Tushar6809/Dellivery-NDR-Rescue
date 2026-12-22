@@ -4,7 +4,7 @@ An AI agent that saves failed cash-on-delivery (COD) deliveries for D2C brands b
 
 ## Live URL
 
-- **Service:** `https://<your-service>.onrender.com` *(deploying via Render)*
+- **Service:** `https://dellivery-ndr-rescue-c0we.onrender.com/` *(deploying via Render)*
 - **Health Check:** `GET /healthz` -> `{"status":"ok","db":true}`
 
 ## Setup (Local)
