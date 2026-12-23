@@ -1,6 +1,7 @@
-﻿from datetime import datetime, timezone
+﻿from datetime import date, datetime, timezone
 import hmac
 from typing import Optional
+from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -24,6 +25,7 @@ from app.models import (
     Shipment,
     TimelineEvent,
 )
+from app.outcomes import apply_outcome
 from app.timeline import append as append_timeline
 
 router = APIRouter()
@@ -378,3 +380,48 @@ def conversation_release(
         session.commit()
 
     return RedirectResponse(url=f"/console/conversations/{conversation_id}", status_code=303)
+
+
+@router.post("/console/conversations/{conversation_id}/action")
+def conversation_manual_action(
+    conversation_id: str,
+    outcome_type: str = Form(...),
+    new_slot_date: str = Form(""),
+    new_slot_window: str = Form(""),
+    address_line: str = Form(""),
+    landmark: str = Form(""),
+    pincode: str = Form(""),
+    evidence: str = Form(""),
+    user: str = Depends(get_console_user),
+    session: Session = Depends(get_db),
+):
+    conv = session.get(Conversation, conversation_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    parsed_date: Optional[date] = None
+    if new_slot_date.strip():
+        try:
+            parsed_date = date.fromisoformat(new_slot_date.strip())
+        except ValueError:
+            return RedirectResponse(
+                url=f"/console/conversations/{conversation_id}?notice=Invalid+date+format",
+                status_code=303,
+            )
+
+    result = apply_outcome(
+        session,
+        conversation_id=conversation_id,
+        outcome_type=outcome_type,
+        actor=f"human:{user}",
+        evidence=evidence.strip(),
+        new_slot_date=parsed_date,
+        new_slot_window=new_slot_window.strip() or None,
+        address_line=address_line.strip() or None,
+        landmark=landmark.strip() or None,
+        pincode=pincode.strip() or None,
+    )
+    return RedirectResponse(
+        url=f"/console/conversations/{conversation_id}?notice={quote_plus(result.message)}",
+        status_code=303,
+    )
