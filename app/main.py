@@ -14,3 +14,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="NDR Rescue", version="0.1.0", lifespan=lifespan)
 app.include_router(health_router)
+
+
+@app.get("/")
+def root() -> dict:
+    return {"status": "ok", "service": "ndr-rescue", "health": "/healthz"}
