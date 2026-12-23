@@ -16,6 +16,7 @@ from app.deps import (
     get_db,
     templates,
 )
+from app.metrics import compute_metrics
 from app.models import (
     Brand,
     Conversation,
@@ -424,4 +425,18 @@ def conversation_manual_action(
     return RedirectResponse(
         url=f"/console/conversations/{conversation_id}?notice={quote_plus(result.message)}",
         status_code=303,
+    )
+
+
+@router.get("/console/metrics", response_class=HTMLResponse)
+def console_metrics(
+    request: Request,
+    user: str = Depends(get_console_user),
+    session: Session = Depends(get_db),
+):
+    metrics = compute_metrics(session)
+    return templates.TemplateResponse(
+        request=request,
+        name="metrics.html",
+        context={"user": user, "metrics": metrics},
     )

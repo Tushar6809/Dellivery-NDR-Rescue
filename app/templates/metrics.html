@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Metrics — NDR Rescue{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-semibold">Operational Metrics</h1>
+  <p class="text-sm text-slate-500">Computed from database state (denominator: contacted conversations).</p>
+</div>
+
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+  <div class="bg-white border border-slate-200 rounded-xl p-4">
+    <div class="text-xs text-slate-500 uppercase">Contacted</div>
+    <div class="text-2xl font-semibold mt-1">{{ metrics.contacted }}</div>
+    <div class="text-xs text-slate-400 mt-1">out of {{ metrics.total_ndrs }} NDRs</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-xl p-4">
+    <div class="text-xs text-slate-500 uppercase">Resolved</div>
+    <div class="text-2xl font-semibold mt-1 text-emerald-600">{{ metrics.resolved }}</div>
+    <div class="text-xs text-slate-400 mt-1">{{ metrics.resolved }} / {{ metrics.contacted }} contacted</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-xl p-4">
+    <div class="text-xs text-slate-500 uppercase">Rescued %</div>
+    <div class="text-2xl font-semibold mt-1">{{ metrics.rescued_pct }}%</div>
+    <div class="text-xs text-slate-400 mt-1">resolved / contacted</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-xl p-4">
+    <div class="text-xs text-slate-500 uppercase">Time to Resolve</div>
+    <div class="text-lg font-semibold mt-1">{{ metrics.median_resolve_minutes }}m <span class="text-xs font-normal text-slate-500">median</span></div>
+    <div class="text-xs text-slate-500">{{ metrics.p90_resolve_minutes }}m p90</div>
+  </div>
+</div>
+
+<h2 class="text-base font-semibold mb-3">Reliability & Safety Counters</h2>
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+  <div class="bg-white border border-slate-200 rounded-xl p-4">
+    <div class="text-xs text-slate-500 uppercase">TMS Write Failures</div>
+    <div class="text-2xl font-semibold mt-1 text-red-600">{{ metrics.tms_write_failures }}</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-xl p-4">
+    <div class="text-xs text-slate-500 uppercase">Reconciliations</div>
+    <div class="text-2xl font-semibold mt-1 text-blue-600">{{ metrics.reconciliations }}</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-xl p-4">
+    <div class="text-xs text-slate-500 uppercase">Escalations</div>
+    <div class="text-2xl font-semibold mt-1 text-amber-600">{{ metrics.escalations }}</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-xl p-4">
+    <div class="text-xs text-slate-500 uppercase">Opt-Outs (STOP)</div>
+    <div class="text-2xl font-semibold mt-1">{{ metrics.opt_outs }}</div>
+  </div>
+</div>
+{% endblock %}
