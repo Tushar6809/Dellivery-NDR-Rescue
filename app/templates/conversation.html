@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Conversation {{ conv.awb }} — NDR Rescue{% endblock %}
+{% block content %}
+<div class="mb-4 flex items-center justify-between">
+  <div>
+    <a href="/console" class="text-sm text-slate-500 hover:text-slate-900">&larr; Back to Queue</a>
+    <h1 class="text-2xl font-semibold mt-1">
+      <a href="/console/shipments/{{ conv.awb }}" class="font-mono hover:underline">{{ conv.awb }}</a>
+      <span class="ml-2 text-sm font-normal px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-800">{{ conv.state }}</span>
+      {% if conv.human_takeover %}
+      <span class="ml-1 text-sm font-normal px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800">Human Takeover ({{ conv.human_user or "ops" }})</span>
+      {% endif %}
+    </h1>
+    <p class="text-sm text-slate-500">
+      {{ brand.name if brand else conv.brand_id }} · Language: <strong>{{ conv.language }}</strong>
+      {% if ndr %} · Reason: <span class="font-mono">{{ ndr.failure_reason }}</span>{% endif %}
+    </p>
+  </div>
+  <div class="flex gap-2">
+    {% if not conv.human_takeover %}
+    <form method="post" action="/console/conversations/{{ conv.id }}/takeover">
+      <button type="submit" class="px-4 py-2 text-sm font-medium rounded-lg bg-purple-700 hover:bg-purple-800 text-white">
+        Take over
+      </button>
+    </form>
+    {% else %}
+    <form method="post" action="/console/conversations/{{ conv.id }}/release">
+      <button type="submit" class="px-4 py-2 text-sm font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800">
+        Release to agent
+      </button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if notice %}
+<div class="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-900">{{ notice }}</div>
+{% endif %}
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+  <!-- Left 2 cols: Transcript + Send Message + Outcome -->
+  <div class="lg:col-span-2 space-y-6">
+    <div class="bg-white border border-slate-200 rounded-xl p-5">
+      <h2 class="text-base font-semibold mb-4">Transcript</h2>
+      <div class="space-y-3 max-h-[28rem] overflow-y-auto pr-1">
+        {% for m in messages %}
+        <div class="flex flex-col {% if m.direction == 'out' %}items-end{% else %}items-start{% endif %}">
+          <div class="text-xs text-slate-400 mb-1">
+            <span class="font-medium uppercase">{{ m.sender }}</span> · {{ m.created_at.strftime("%Y-%m-%d %H:%M") }} · #{{ m.seq }}
+          </div>
+          <div class="max-w-lg px-4 py-2.5 rounded-xl text-sm
+            {% if m.sender == 'human' %}bg-purple-600 text-white
+            {% elif m.direction == 'out' %}bg-slate-900 text-white
+            {% else %}bg-slate-100 text-slate-900{% endif %}">
+            {{ m.text }}
+          </div>
+        </div>
+        {% else %}
+        <p class="text-sm text-slate-500">No messages yet.</p>
+        {% endfor %}
+      </div>
+
+      <form method="post" action="/console/conversations/{{ conv.id }}/message" class="mt-4 pt-4 border-t border-slate-200 flex gap-2">
+        <input type="text" name="text" required placeholder="Send a message as ops..."
+               class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900" />
+        <button type="submit" class="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800">
+          Send
+        </button>
+      </form>
+    </div>
+
+    <!-- Outcome Card -->
+    <div class="bg-white border border-slate-200 rounded-xl p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-semibold">Captured Outcome</h2>
+        {% if outcome %}
+        <span class="px-2.5 py-0.5 rounded-full text-xs font-medium {% if outcome.tms_written %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">
+          {% if outcome.tms_written %}TMS Written{% else %}Pending / Not Written{% endif %}
+        </span>
+        {% endif %}
+      </div>
+
+      {% if outcome %}
+      <dl class="grid grid-cols-2 gap-3 text-sm mb-4">
+        <div>
+          <dt class="text-slate-500 text-xs uppercase">Type</dt>
+          <dd class="font-mono font-medium">{{ outcome.outcome_type }}</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500 text-xs uppercase">Confidence</dt>
+          <dd>{{ "%.2f"|format(outcome.confidence) }}</dd>
+        </div>
+        {% if outcome.new_slot_date %}
+        <div>
+          <dt class="text-slate-500 text-xs uppercase">New Slot</dt>
+          <dd>{{ outcome.new_slot_date }} {{ outcome.new_slot_window or "" }}</dd>
+        </div>
+        {% endif %}
+        {% if outcome.address_line %}
+        <div class="col-span-2">
+          <dt class="text-slate-500 text-xs uppercase">Corrected Address</dt>
+          <dd>{{ outcome.address_line }}{% if outcome.landmark %} (Landmark: {{ outcome.landmark }}){% endif %} — {{ outcome.pincode or "" }}</dd>
+        </div>
+        {% endif %}
+      </dl>
+      <div class="p-3 rounded-lg bg-slate-50 border border-slate-200 text-sm">
+        <div class="text-xs text-slate-500 uppercase mb-1">Evidence Quote</div>
+        <blockquote class="italic text-slate-800">"{{ outcome.evidence }}"</blockquote>
+      </div>
+      {% else %}
+      <p class="text-sm text-slate-500">No outcome captured yet.</p>
+      {% endif %}
+    </div>
+
+    {% block manual_action %}{% endblock %}
+  </div>
+
+  <!-- Right col: Per-shipment Timeline -->
+  <div class="bg-white border border-slate-200 rounded-xl p-5 h-fit">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-base font-semibold">Shipment Timeline</h2>
+      <a href="/console/shipments/{{ conv.awb }}" class="text-xs text-blue-600 hover:underline">Full view</a>
+    </div>
+    <ol class="space-y-4 border-l-2 border-slate-200 pl-4">
+      {% for ev in timeline %}
+      <li class="relative">
+        <div class="text-xs font-mono font-semibold text-slate-800">{{ ev.type }}</div>
+        <div class="text-xs text-slate-500">{{ ev.actor }} · {{ ev.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</div>
+        <div class="text-sm text-slate-700 mt-0.5">{{ ev.summary }}</div>
+      </li>
+      {% else %}
+      <li class="text-sm text-slate-500">No timeline events yet.</li>
+      {% endfor %}
+    </ol>
+  </div>
+</div>
+{% endblock %}

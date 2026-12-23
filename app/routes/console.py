@@ -2,8 +2,9 @@
 import hmac
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.config import settings
@@ -14,7 +15,16 @@ from app.deps import (
     get_db,
     templates,
 )
-from app.models import Brand, Conversation, Message, NDREvent, Shipment
+from app.models import (
+    Brand,
+    Conversation,
+    Message,
+    NDREvent,
+    Outcome,
+    Shipment,
+    TimelineEvent,
+)
+from app.timeline import append as append_timeline
 
 router = APIRouter()
 
@@ -224,3 +234,89 @@ def console_queue_json(
         session, state=state, reason=reason, language=language, brand=brand, q=q
     )
     return {"counts": counts, "items": rows}
+
+
+@router.get("/console/conversations/{conversation_id}", response_class=HTMLResponse)
+def conversation_view(
+    request: Request,
+    conversation_id: str,
+    notice: str = "",
+    user: str = Depends(get_console_user),
+    session: Session = Depends(get_db),
+):
+    conv = session.get(Conversation, conversation_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    brand = session.get(Brand, conv.brand_id)
+    ndr = session.get(NDREvent, conv.ndr_event_id)
+    messages = session.exec(
+        select(Message)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.seq)
+    ).all()
+    outcome = session.exec(
+        select(Outcome).where(Outcome.conversation_id == conversation_id)
+    ).first()
+    timeline = session.exec(
+        select(TimelineEvent)
+        .where(TimelineEvent.awb == conv.awb)
+        .order_by(TimelineEvent.seq)
+    ).all()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="conversation.html",
+        context={
+            "user": user,
+            "conv": conv,
+            "brand": brand,
+            "ndr": ndr,
+            "messages": messages,
+            "outcome": outcome,
+            "timeline": timeline,
+            "notice": notice,
+        },
+    )
+
+
+@router.post("/console/conversations/{conversation_id}/message")
+def conversation_send_message(
+    conversation_id: str,
+    text: str = Form(...),
+    user: str = Depends(get_console_user),
+    session: Session = Depends(get_db),
+):
+    conv = session.get(Conversation, conversation_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    clean_text = text.strip()
+    if clean_text:
+        max_seq = session.exec(
+            select(func.max(Message.seq)).where(Message.conversation_id == conversation_id)
+        ).one()
+        msg = Message(
+            conversation_id=conversation_id,
+            seq=(max_seq or 0) + 1,
+            direction="out",
+            sender="human",
+            text=clean_text,
+            language=conv.language,
+        )
+        conv.last_message_at = datetime.now(timezone.utc)
+        session.add(msg)
+        session.add(conv)
+        append_timeline(
+            session,
+            awb=conv.awb,
+            event_type="MESSAGE_OUT",
+            actor=f"human:{user}",
+            summary=f"Ops message sent: {clean_text[:80]}",
+            payload={"sender": "human", "text": clean_text},
+            conversation_id=conversation_id,
+            commit=False,
+        )
+        session.commit()
+
+    return RedirectResponse(url=f"/console/conversations/{conversation_id}", status_code=303)
