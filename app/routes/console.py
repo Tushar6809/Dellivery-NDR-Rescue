@@ -440,3 +440,33 @@ def console_metrics(
         name="metrics.html",
         context={"user": user, "metrics": metrics},
     )
+
+
+@router.get("/console/shipments/{awb}", response_class=HTMLResponse)
+def shipment_timeline_view(
+    request: Request,
+    awb: str,
+    user: str = Depends(get_console_user),
+    session: Session = Depends(get_db),
+):
+    shipment = session.get(Shipment, awb)
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+
+    brand = session.get(Brand, shipment.brand_id)
+    timeline = session.exec(
+        select(TimelineEvent)
+        .where(TimelineEvent.awb == awb)
+        .order_by(TimelineEvent.seq)
+    ).all()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="shipment.html",
+        context={
+            "user": user,
+            "shipment": shipment,
+            "brand": brand,
+            "timeline": timeline,
+        },
+    )
