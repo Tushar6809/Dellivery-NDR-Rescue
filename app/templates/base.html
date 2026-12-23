@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}NDR Rescue Console{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+  {% if user %}
+  <header class="bg-slate-900 text-white border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-6">
+        <a href="/console" class="font-semibold tracking-tight text-lg">NDR Rescue</a>
+        <nav class="flex items-center gap-4 text-sm text-slate-300">
+          <a href="/console" class="hover:text-white">Queue</a>
+          <a href="/console/metrics" class="hover:text-white">Metrics</a>
+        </nav>
+      </div>
+      <div class="flex items-center gap-4 text-sm">
+        <span class="text-slate-400">Signed in as <strong class="text-white">{{ user }}</strong></span>
+        <form method="post" action="/logout">
+          <button type="submit" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">
+            Logout
+          </button>
+        </form>
+      </div>
+    </div>
+  </header>
+  {% endif %}
+  <main class="max-w-7xl mx-auto px-4 py-6">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
