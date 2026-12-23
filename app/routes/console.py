@@ -320,3 +320,61 @@ def conversation_send_message(
         session.commit()
 
     return RedirectResponse(url=f"/console/conversations/{conversation_id}", status_code=303)
+
+
+@router.post("/console/conversations/{conversation_id}/takeover")
+def conversation_takeover(
+    conversation_id: str,
+    user: str = Depends(get_console_user),
+    session: Session = Depends(get_db),
+):
+    conv = session.get(Conversation, conversation_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    if not conv.human_takeover:
+        conv.human_takeover = True
+        conv.human_user = user
+        session.add(conv)
+        append_timeline(
+            session,
+            awb=conv.awb,
+            event_type="TAKEOVER",
+            actor=f"human:{user}",
+            summary=f"Human takeover enabled by {user}",
+            payload={"human_user": user},
+            conversation_id=conversation_id,
+            commit=False,
+        )
+        session.commit()
+
+    return RedirectResponse(url=f"/console/conversations/{conversation_id}", status_code=303)
+
+
+@router.post("/console/conversations/{conversation_id}/release")
+def conversation_release(
+    conversation_id: str,
+    user: str = Depends(get_console_user),
+    session: Session = Depends(get_db),
+):
+    conv = session.get(Conversation, conversation_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    if conv.human_takeover:
+        conv.human_takeover = False
+        conv.human_user = None
+        session.add(conv)
+        append_timeline(
+            session,
+            awb=conv.awb,
+            event_type="RELEASE",
+            actor=f"human:{user}",
+            summary=f"Conversation released back to agent by {user}",
+            payload={"human_user": user},
+            conversation_id=conversation_id,
+            commit=False,
+        )
+        session.commit()
+
+    return RedirectResponse(url=f"/console/conversations/{conversation_id}", status_code=303)
