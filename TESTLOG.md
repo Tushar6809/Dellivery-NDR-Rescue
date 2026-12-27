@@ -4,11 +4,11 @@
 
 ```
 $ pytest -q
-6 passed, 1 warning
+12 passed
 ```
 
-- `tests/test_idempotency.py`: the in-flight lock, the request-body hash mismatch, and response replay.
-- `tests/test_console.py`: login, the queue page behind the session cookie, and manual resolve going through the idempotent write path.
+- `tests/test_idempotency.py`: 3 passed covering request-body conflicts, response replay and database health.
+- `tests/test_console.py`: 9 passed covering login and redirects, queue filters, takeover, manual write-back with mocked TMS responses, failure handling, reminder handoff, address checks, demo isolation and the resolved/contacted percentage.
 
 ## Live verification on the deployed service
 
@@ -48,6 +48,6 @@ GET  /chat/<cid>/messages         404  correct for an unknown conversation
 
 ## Known gaps in coverage
 
-- No automated test covers the agent, the safety layer or the TMS client. They are exercised by the live checks above, which is weaker than tests and is recorded here as such.
+- The console tests exercise parts of the agent and TMS client. Full multilingual conversations and safety behaviour still need dedicated automated coverage.
 - Rate limiting and pagination are implemented and behave correctly when driven by hand; there is no automated test asserting them.
 - The voice fallback and the webhook receiver are not built.
