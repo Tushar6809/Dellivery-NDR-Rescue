@@ -10,10 +10,27 @@ from app.db import get_session
 from app.schemas import Start, Turn, Replies, Started
 from app.agent.orchestrator import start, handle_inbound
 from app.tms.client import TMSClient, TMSError
+from app.config import settings
+from data.seed import DEMO_PREFIX
 
 router = APIRouter(prefix="/api/eval")
 _clients = {}
 _lock = RLock()
+
+
+def client_for(cid, event):
+    """Only the key owning this event can resolve it, even after a restart."""
+    if event.awb.startswith(DEMO_PREFIX):
+        raise HTTPException(403, "Read-only demo")
+    with _lock:
+        client = _clients.get(cid)
+    if client is None:
+        if not settings.tms_api_key:
+            raise HTTPException(409, "TMS session unavailable")
+        client = TMSClient()
+    if not event.tms_event_id.startswith(client.tenant + ":"):
+        raise HTTPException(409, "TMS session unavailable")
+    return client
 
 
 def enabled():
@@ -23,6 +40,8 @@ def enabled():
 
 @router.post("/conversations", response_model=Started, dependencies=[Depends(enabled)])
 def create(body: Start, session: Session = Depends(get_session)):
+    if body.awb.upper().startswith(DEMO_PREFIX):
+        raise HTTPException(404, "Open NDR not found")
     client = TMSClient(body.tms_api_key.get_secret_value())
     try:
         event = client.find(body.awb)

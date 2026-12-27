@@ -22,7 +22,7 @@ from app.safety.guard import guard
 from app.safety.optout import stop, suppress
 from app.timeline import append
 from app.tms.client import TMSClient, TMSError
-from data.seed import brand_for
+from data.seed import DEMO_PREFIX, brand_for
 
 locks = [RLock() for _ in range(128)]
 LOCAL = {"no_reply", "no_promise", "close_politely"}
@@ -147,7 +147,9 @@ def start(s, event, tenant):
         return c.id, replies
 
 
-def finish(s, c, action, fields, client):
+def finish(s, c, action, fields, client, *, actor="agent", evidence=""):
+    if c.awb.startswith(DEMO_PREFIX):
+        raise TMSError(403)
     reconciled = False
 
     def writer(kind, payload, key):
@@ -162,7 +164,8 @@ def finish(s, c, action, fields, client):
         s,
         conversation_id=c.id,
         outcome_type=action,
-        actor="agent",
+        actor=actor,
+        evidence=evidence,
         new_slot_date=(
             date.fromisoformat(fields["date"]) if fields.get("date") else None
         ),
@@ -177,19 +180,20 @@ def finish(s, c, action, fields, client):
     if not result.ok:
         raise TMSError()
     if reconciled:
-        audit(s, c, "TMS_WRITE_RECONCILED", {"action": action})
+        audit(s, c, "TMS_WRITE_RECONCILED", {"action": action}, actor)
     if action in LOCAL and result.outcome:
         result.outcome.tms_written = False
         audit(s, c, "LOCAL_ONLY", {"action": action})
     if action == "redirect":
         audit(s, c, "OPEN_MAPPING", {"route": "address"})
+    return result
 
 
 def handle_inbound(session, conversation_id, text, client=None):
     s = session
     with lock_for(conversation_id):
         c = s.get(Conversation, conversation_id, populate_existing=True)
-        if not c:
+        if not c or c.awb.startswith(DEMO_PREFIX):
             return []
         ship = s.get(Shipment, c.awb)
         if s.get(OptOut, ship.phone):

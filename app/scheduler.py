@@ -5,6 +5,7 @@ from sqlmodel import Session, select
 from app.agent.orchestrator import audit, finish, lock_for, send
 from app.agent.playbooks import say
 from app.config import settings
+from data.seed import DEMO_PREFIX
 from app.db import engine
 from app.models import Conversation, NDREvent, Message, Shipment, OptOut, utc_now
 
@@ -14,6 +15,7 @@ def sweep(now=None, target=engine):
     with Session(target) as s:
         ids = s.exec(
             select(Conversation.id).where(
+                ~Conversation.awb.startswith(DEMO_PREFIX),
                 Conversation.state == "OPEN", Conversation.last_message_at <= cutoff
             )
         ).all()

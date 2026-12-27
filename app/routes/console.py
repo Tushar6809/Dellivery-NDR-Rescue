@@ -26,7 +26,11 @@ from app.models import (
     Shipment,
     TimelineEvent,
 )
-from app.outcomes import apply_outcome
+from app.agent.orchestrator import finish, lock_for
+from app.agent.outcome import today, valid
+from app.routes.eval_api import client_for
+from app.tms.client import TMSError
+from data.seed import DEMO_PREFIX
 from app.timeline import append as append_timeline
 
 router = APIRouter()
@@ -75,11 +79,12 @@ def _query_queue(
     for msg in session.exec(select(Message).order_by(Message.seq)).all():
         last_msgs[msg.conversation_id] = msg.text
 
+    live = [e for e in events if not e.awb.startswith(DEMO_PREFIX)]
     counts = {
-        "total": len(events),
-        "escalated": sum(1 for e in events if e.state == "ESCALATED"),
-        "in_progress": sum(1 for e in events if e.state in ("NEW", "IN_PROGRESS")),
-        "resolved": sum(1 for e in events if e.state == "RESOLVED"),
+        "total": len(live),
+        "escalated": sum(1 for e in live if e.state == "ESCALATED"),
+        "in_progress": sum(1 for e in live if e.state in ("NEW", "IN_PROGRESS")),
+        "resolved": sum(1 for e in live if e.state == "RESOLVED"),
     }
     reasons = sorted({e.failure_reason for e in events})
 
@@ -141,7 +146,8 @@ def login_submit(
     password: str = Form(...),
 ):
     valid_user = hmac.compare_digest(username, settings.console_user)
-    valid_pass = hmac.compare_digest(password, settings.console_password)
+    expected = settings.console_password
+    valid_pass = bool(expected) and hmac.compare_digest(password.encode(), expected.encode())
     if not (valid_user and valid_pass):
         return templates.TemplateResponse(
             request=request,
@@ -291,6 +297,8 @@ def conversation_send_message(
     session: Session = Depends(get_db),
 ):
     conv = session.get(Conversation, conversation_id)
+    if conv and conv.awb.startswith(DEMO_PREFIX):
+        raise HTTPException(403, "Demo conversations are read-only")
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
@@ -332,6 +340,8 @@ def conversation_takeover(
     session: Session = Depends(get_db),
 ):
     conv = session.get(Conversation, conversation_id)
+    if conv and conv.awb.startswith(DEMO_PREFIX):
+        raise HTTPException(403, "Demo conversations are read-only")
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
@@ -361,6 +371,8 @@ def conversation_release(
     session: Session = Depends(get_db),
 ):
     conv = session.get(Conversation, conversation_id)
+    if conv and conv.awb.startswith(DEMO_PREFIX):
+        raise HTTPException(403, "Demo conversations are read-only")
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
@@ -397,35 +409,64 @@ def conversation_manual_action(
     session: Session = Depends(get_db),
 ):
     conv = session.get(Conversation, conversation_id)
+    if conv and conv.awb.startswith(DEMO_PREFIX):
+        raise HTTPException(403, "Demo conversations are read-only")
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    parsed_date: Optional[date] = None
-    if new_slot_date.strip():
-        try:
-            parsed_date = date.fromisoformat(new_slot_date.strip())
-        except ValueError:
-            return RedirectResponse(
-                url=f"/console/conversations/{conversation_id}?notice=Invalid+date+format",
-                status_code=303,
-            )
+    action = {
+        "NEW_SLOT": "reattempt", "ADDRESS_FIX": "address_update",
+        "PREPAID_SWITCH": "prepaid", "REFUSED": "rto", "NOT_ORDERED": "rto",
+        "ESCALATE_HUMAN": "escalate",
+    }.get(outcome_type)
+    if not action:
+        raise HTTPException(422, "Unknown action")
 
-    result = apply_outcome(
-        session,
-        conversation_id=conversation_id,
-        outcome_type=outcome_type,
-        actor=f"human:{user}",
-        evidence=evidence.strip(),
-        new_slot_date=parsed_date,
-        new_slot_window=new_slot_window.strip() or None,
-        address_line=address_line.strip() or None,
-        landmark=landmark.strip() or None,
-        pincode=pincode.strip() or None,
-    )
-    return RedirectResponse(
-        url=f"/console/conversations/{conversation_id}?notice={quote_plus(result.message)}",
-        status_code=303,
-    )
+    def notice(message):
+        return RedirectResponse(
+            url=f"/console/conversations/{conversation_id}?notice={quote_plus(message)}",
+            status_code=303,
+        )
+
+    with lock_for(conversation_id):
+        session.refresh(conv)
+        if conv.state == "RESOLVED":
+            return notice("Already resolved")
+        event = session.get(NDREvent, conv.ndr_event_id)
+        actor = f"human:{user}"
+        if action == "escalate":
+            conv.state = event.state = "ESCALATED"
+            append_timeline(session, conv.awb, "HUMAN_ACTION", actor,
+                            "Escalated for review", conversation_id=conv.id)
+            return notice("Escalated")
+
+        client = client_for(conv.id, event)
+        fields = {}
+        if action == "reattempt":
+            try:
+                day = date.fromisoformat(new_slot_date.strip())
+            except ValueError:
+                return notice("Invalid date format")
+            if not valid(day, today()) or new_slot_window not in ("morning", "afternoon", "evening"):
+                return notice("Choose a valid delivery day and slot")
+            fields = {"date": day.isoformat(), "slot": new_slot_window}
+        elif action == "address_update":
+            pin = pincode.strip()
+            fields = dict(line1=address_line.strip(), landmark=landmark.strip(),
+                          city=session.get(Shipment, conv.awb).city, pincode=pin)
+            if not all(fields.values()) or len(pin) != 6 or not pin.isascii() or not pin.isdigit():
+                return notice("Complete the address and six-digit PIN")
+            try:
+                if not client.serviceable(pin):
+                    return notice("PIN is not serviceable")
+            except TMSError:
+                return notice("PIN lookup failed. No address change sent.")
+        try:
+            result = finish(session, conv, action, fields, client,
+                            actor=actor, evidence=evidence.strip())
+        except TMSError:
+            return notice("TMS update not confirmed. Review the timeline.")
+        return notice(result.message)
 
 
 @router.get("/console/metrics", response_class=HTMLResponse)

@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Conversation {{ conv.awb }} — NDR Rescue{% endblock %}
 {% block content %}
+{% if conv.awb.startswith('DEMO-') %}
+<p class="mb-4 text-amber-800">Demo · Read only. Excluded from metrics and TMS updates.</p>
+<fieldset disabled>
+{% endif %}
 <div class="mb-4 flex items-center justify-between">
   <div>
     <a href="/console" class="text-sm text-slate-500 hover:text-slate-900">&larr; Back to Queue</a>
@@ -115,7 +119,7 @@
     <!-- Manual Resolution Form -->
     <div class="bg-white border border-slate-200 rounded-xl p-5">
       <h2 class="text-base font-semibold mb-3">Manual Resolution</h2>
-      {% if conv.state == "RESOLVED" or outcome %}
+      {% if conv.state == "RESOLVED" or (outcome and outcome.outcome_type != "no_reply") %}
       <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
         Already resolved{% if outcome %} ({{ outcome.outcome_type }}){% endif %}. Duplicate writes are blocked.
       </div>
@@ -190,4 +194,5 @@
     </ol>
   </div>
 </div>
+{% if conv.awb.startswith('DEMO-') %}</fieldset>{% endif %}
 {% endblock %}

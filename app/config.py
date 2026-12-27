@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,7 +28,10 @@ class Settings(BaseSettings):
     eval_admin_token: str = ""
 
     console_user: str = "ops"
-    console_password: str = "changeme-ops-2026"
+    @property
+    def console_password(self) -> str | None:
+        return os.environ.get("CONSOLE_PASSWORD")
+
     session_secret: str = "dev-session-secret-change-in-prod"
 
     reminder_after_hours: int = 6

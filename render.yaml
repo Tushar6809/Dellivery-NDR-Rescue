@@ -32,7 +32,7 @@ services:
       - key: CONSOLE_USER
         value: ops
       - key: CONSOLE_PASSWORD
-        value: changeme-ops-2026
+        sync: false
       - key: SESSION_SECRET
         generateValue: true
       - key: REMINDER_AFTER_HOURS

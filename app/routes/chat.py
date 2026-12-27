@@ -16,7 +16,7 @@ from app.models import Conversation, Message, NDREvent
 from app.routes import eval_api
 from app.scheduler import sweep
 from app.schemas import Turn
-from app.tms.client import TMSClient, TMSError
+from app.tms.client import TMSError
 
 router = APIRouter(prefix="/chat")
 original = app.router.lifespan_context
@@ -81,9 +81,7 @@ def post(cid: str, body: Turn, s: Session = Depends(get_session)):
     c = s.get(Conversation, cid)
     if not c:
         raise HTTPException(404)
-    client = eval_api._clients.get(cid) or TMSClient()
-    if not s.get(NDREvent, c.ndr_event_id).tms_event_id.startswith(client.tenant + ":"):
-        raise HTTPException(409, "Session key unavailable")
+    client = eval_api.client_for(cid, s.get(NDREvent, c.ndr_event_id))
     try:
         return {
             "messages": [{"text": t} for t in handle_inbound(s, cid, body.text, client)]

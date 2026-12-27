@@ -3,7 +3,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 
-from app.db import init_db
+from app.db import engine, init_db
+from data.seed import seed_demo_if_empty
 from app.deps import ConsoleAuthRedirect
 from app.routes.console import router as console_router
 from app.routes.health import router as health_router
@@ -12,6 +13,7 @@ from app.routes.health import router as health_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    seed_demo_if_empty(engine)
     yield
 
 
@@ -36,5 +38,5 @@ if not any(route.path.startswith("/chat/") for route in app.routes):
 
 
 @app.get("/")
-def root() -> dict:
-    return {"status": "ok", "service": "ndr-rescue", "health": "/healthz"}
+def root() -> RedirectResponse:
+    return RedirectResponse(url="/login", status_code=303)

@@ -40,7 +40,7 @@ def apply_outcome(
     pincode_serviceable: Optional[bool] = None,
     prepaid_link_sent: Optional[bool] = None,
     raw_model_json: Optional[dict[str, Any]] = None,
-    writer: Optional[Callable[[str, dict[str, Any], str], tuple[int, dict[str, Any]]]] = None,
+    writer: Callable[[str, dict[str, Any], str], tuple[int, dict[str, Any]]],
 ) -> ApplyOutcomeResult:
     """
     Single idempotent write path for both the agent and manual console actions.
@@ -57,7 +57,14 @@ def apply_outcome(
     existing_outcome = session.exec(
         select(Outcome).where(Outcome.conversation_id == conversation_id)
     ).first()
-    if conv.state == "RESOLVED" or existing_outcome is not None:
+    # A reminder timeout is a handoff, not the operator's final decision.
+    handoff = (
+        actor.startswith("human:")
+        and existing_outcome is not None
+        and existing_outcome.outcome_type == "no_reply"
+        and not existing_outcome.tms_written
+    )
+    if conv.state == "RESOLVED" or (existing_outcome is not None and not handoff):
         return ApplyOutcomeResult(
             ok=True,
             already_resolved=True,
@@ -109,14 +116,11 @@ def apply_outcome(
         conversation_id=conversation_id,
     )
 
-    if writer is not None:
-        status_code, resp_body = writer(outcome_type, payload, key)
-    else:
-        status_code, resp_body = 200, {"ok": True, "idempotency_key": key, "mode": "recorded"}
+    status_code, resp_body = writer(outcome_type, payload, key)
 
     if 200 <= status_code < 300:
         mark_succeeded(key, status_code, resp_body, target_engine=eng)
-        outcome = Outcome(
+        values = dict(
             conversation_id=conversation_id,
             outcome_type=outcome_type,
             new_slot_date=new_slot_date,
@@ -132,6 +136,12 @@ def apply_outcome(
             raw_model_json=raw_model_json or payload,
             tms_written=True,
         )
+        if handoff:
+            outcome = existing_outcome
+            for field, value in values.items():
+                setattr(outcome, field, value)
+        else:
+            outcome = Outcome(**values)
         session.add(outcome)
         try:
             session.flush()
